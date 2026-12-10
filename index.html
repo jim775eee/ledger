@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6f5e">
+<title>記帳本</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<!-- iPhone「加入主畫面」：全螢幕開啟、狀態列透明疊在綠色標題列上、主畫面名稱 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="記帳本">
+<meta name="format-detection" content="telephone=no">
+<script>
+  // 偵測 iPhone / iPad（iPadOS 會偽裝成 Mac，用觸控點判斷）；網址加 ?ios=1 可在電腦上預覽 iPhone 版
+  window.IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || /[?&]ios=1/.test(location.search);
+  if (window.IS_IOS) document.documentElement.classList.add('ios');
+</script>
+<style>
+  :root {
+    --bg: #f4f6f5; --card: #fff; --ink: #1d2a26; --muted: #6b7a75; --line: #e2e8e5;
+    --brand: #2f6f5e; --exp: #c8553d; --inc: #2e86ab;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg); color: var(--ink); font-size: 16px;
+    display: flex; flex-direction: column;
+  }
+  header {
+    background: var(--brand); color: #fff; padding: 14px 16px 12px;
+    padding-top: calc(14px + env(safe-area-inset-top));
+    font-size: 19px; font-weight: 700; letter-spacing: 1px;
+  }
+  main { flex: 1; overflow-y: auto; padding: 14px 14px 90px; max-width: 640px; width: 100%; margin: 0 auto; }
+  nav {
+    position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom); z-index: 10;
+  }
+  nav button {
+    border: 0; background: none; padding: 9px 2px 10px; font-size: 13px; color: var(--muted);
+    display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; font-family: inherit;
+  }
+  nav button .ico { font-size: 21px; line-height: 1; }
+  nav button.active { color: var(--brand); font-weight: 700; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .card { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
+  input, select, textarea {
+    width: 100%; font: inherit; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink);
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); border-color: transparent; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg); border-radius: 10px; padding: 4px; gap: 4px; }
+  .seg button { border: 0; padding: 10px; border-radius: 8px; background: none; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+  .seg button.on.exp { background: var(--exp); color: #fff; }
+  .seg button.on.inc { background: var(--inc); color: #fff; }
+  .seg button.on.plain { background: var(--brand); color: #fff; }
+  .btn { width: 100%; border: 0; border-radius: 10px; padding: 13px; font: inherit; font-weight: 700; background: var(--brand); color: #fff; margin-top: 16px; cursor: pointer; }
+  .btn.ghost { background: var(--bg); color: var(--ink); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .amount-input { font-size: 22px; font-weight: 700; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .list li:last-child { border-bottom: 0; }
+  .list .main { flex: 1; min-width: 0; }
+  .list .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .amt { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .amt.exp { color: var(--exp); } .amt.inc { color: var(--inc); }
+  .icon-btn { border: 0; background: var(--bg); border-radius: 8px; width: 34px; height: 34px; font-size: 15px; cursor: pointer; flex: none; }
+  .empty { text-align: center; color: var(--muted); padding: 18px 0; font-size: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .stats div { background: var(--bg); border-radius: 10px; padding: 10px 4px; }
+  .stats small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .stats b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .bar-row { margin: 10px 0; }
+  .bar-row .top { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+  .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tfoot td { font-weight: 700; border-bottom: 0; }
+  .neg { color: var(--exp); } .pos { color: var(--inc); }
+  .toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: rgba(29,42,38,.92); color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+  .toast.show { opacity: 1; }
+  .editing-tag { display: none; font-size: 12px; background: #fff3cd; color: #7a5b00; padding: 4px 8px; border-radius: 6px; margin-bottom: 8px; }
+  .editing .editing-tag { display: inline-block; }
+  .muted { color: var(--muted); font-size: 13px; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  #syncStatus { font-size: 12px; font-weight: 500; letter-spacing: 0; background: rgba(255,255,255,.18); border: 0; color: #fff; padding: 5px 10px; border-radius: 14px; font-family: inherit; cursor: pointer; display: none; }
+  #syncStatus.err { background: #c8553d; }
+  /* 計算機鍵盤 */
+  .amount-input { cursor: pointer; caret-color: transparent; }
+  .calc-mask { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 30; display: none; }
+  .calc { position: fixed; left: 0; right: 0; bottom: 0; z-index: 31; background: #eef1f0; border-radius: 16px 16px 0 0;
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(0,0,0,.12);
+    transform: translateY(105%); transition: transform .2s ease; max-width: 640px; margin: 0 auto; }
+  .calc.open { transform: none; }
+  .calc.open + .calc-mask, .calc-mask.open { display: block; }
+  .calc-disp { background: #fff; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; text-align: right; min-height: 64px; }
+  .calc-expr { font-size: 15px; color: var(--muted); min-height: 20px; word-break: break-all; }
+  .calc-val { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; word-break: break-all; }
+  .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .calc-keys button { border: 0; border-radius: 10px; background: #fff; font: inherit; font-size: 22px; padding: 12px 0; cursor: pointer; color: var(--ink); box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+  .calc-keys button:active { filter: brightness(.9); }
+  .calc-keys .op { background: #dce8e4; color: var(--brand); font-weight: 700; }
+  .calc-keys .fn { background: #e4e7e6; font-size: 18px; }
+  /* APP 內建確認小視窗 */
+  .dlg-mask { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; display: none; align-items: center; justify-content: center; padding: 24px; }
+  .dlg-mask.open { display: flex; }
+  .dlg { background: #fff; border-radius: 16px; width: 100%; max-width: 320px; padding: 20px 18px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.2); animation: dlgIn .15s ease; }
+  @keyframes dlgIn { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+  .dlg-msg { font-size: 16px; line-height: 1.5; white-space: pre-line; margin-bottom: 14px; }
+  .dlg input { margin-bottom: 14px; }
+  .dlg-btns { display: flex; gap: 10px; }
+  .dlg-btns button { flex: 1; border: 0; border-radius: 10px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; }
+  #dlgCancel { background: var(--bg); color: var(--ink); }
+  #dlgOk { background: var(--brand); color: #fff; }
+  #dlgOk.danger { background: var(--exp); }
+  /* 日期時間：顯示用文字框 + 透明的原生選擇器疊在上面（點擊仍開啟手機的日期時間選擇器） */
+  .dt-wrap { position: relative; }
+  .dt-native { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .dt-wrap:focus-within #fDateShow { outline: 2px solid var(--brand); border-color: transparent; }
+  body.kb-open nav { display: none; }
+
+  /* ===== iPhone / iPad 專用調整（html.ios） ===== */
+  html.ios body { font-family: -apple-system, "PingFang TC", "Heiti TC", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+  html.ios, html.ios body { overscroll-behavior: none; }                 /* 避免整個畫面被拖動回彈 */
+  html.ios main { -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    padding-bottom: calc(90px + env(safe-area-inset-bottom)); }          /* 底部 Home 指示條的空間 */
+  html.ios header { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  html.ios nav { background: rgba(255,255,255,.88); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+  html.ios nav button { padding-bottom: 6px; }
+  html.ios .toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
+  html.ios button, html.ios input, html.ios select { touch-action: manipulation; }   /* 取消連點放大 */
+  /* iOS 的輸入框預設有內陰影與圓角，統一成 APP 的樣式；下拉選單補上箭頭 */
+  html.ios input:not([type=checkbox]):not([type=radio]), html.ios select { -webkit-appearance: none; appearance: none; }
+  html.ios select { padding-right: 34px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%236b7a75' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center; }
+  html.ios .month-nav input { min-height: 40px; }
+  html.ios input[type=search]::-webkit-search-decoration { -webkit-appearance: none; }
+  /* 標題列的「返回」按鈕：iPhone 沒有返回鍵，改用畫面上的按鈕 */
+  .hdr-left { display: flex; align-items: center; gap: 4px; }
+  #hdrBack { display: none; border: 0; background: none; color: #fff; font: inherit; font-size: 17px; font-weight: 500; padding: 0 8px 0 0; cursor: pointer; letter-spacing: 0; }
+  #hdrBack.show { display: inline-block; }
+  /* 「加入主畫面」教學卡片（只在 iPhone 的 Safari 瀏覽器中、尚未加入時顯示） */
+  #iosInstall { display: none; }
+  #iosInstall.show { display: block; }
+  #iosInstall ol { margin: 6px 0 0; padding-left: 20px; line-height: 1.8; }
+  /* 必填標示、未填提示 */
+  label.req::after { content: ' *'; color: var(--exp); }
+  .invalid, .dt-wrap.invalid #fDateShow { border-color: var(--exp) !important; background: #fff6f4; }
+  /* 左右切換月份 */
+  .arrow { flex: none !important; width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--bg); color: var(--brand); font-size: 14px; cursor: pointer; }
+  .arrow:active { filter: brightness(.92); }
+  .month-nav { display: flex; align-items: center; gap: 6px; flex: none !important; }
+  .month-nav input { width: auto; padding: 7px 8px; }
+  /* 明細頁：置中的月份切換 + 放大的摘要 */
+  .month-nav.big { justify-content: center; margin-bottom: 14px; }
+  .month-nav.big input { font-size: 17px; font-weight: 700; text-align: center; }
+  .sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sum-grid div { background: var(--bg); border-radius: 12px; padding: 12px; }
+  .sum-grid small { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  .sum-grid b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  /* 設定頁選單、子頁返回 */
+  .list.menu li { cursor: pointer; padding: 14px 0; font-size: 16px; }
+  .list.menu .ico { font-size: 20px; }
+  .list.menu .chev { color: var(--muted); font-size: 22px; }
+  .back-link { border: 0; background: none; color: var(--brand); font: inherit; font-weight: 700; padding: 2px 0 12px; cursor: pointer; }
+  /* 明細依日分組 */
+  .list li.day-head { display: block; font-weight: 700; color: var(--brand); padding: 12px 0 6px; font-variant-numeric: tabular-nums; }
+  .list li.day-head:not(:first-child) { margin-top: 8px; border-top: 2px solid var(--line); }   /* 手機鍵盤開啟時隱藏底部頁籤，避免擋住輸入欄 */
+  .calc-keys .ok { background: var(--brand); color: #fff; font-size: 18px; font-weight: 700; grid-row: span 2; }
+</style>
+</head>
+<body>
+<header><div class="hdr-left"><button id="hdrBack" title="返回">‹ 返回</button><span>記帳本</span></div><button id="syncStatus" title="點擊立即同步"></button></header>
+
+<main>
+  <!-- 1. 登記表 -->
+  <section class="page" id="p-record">
+    <div class="card" id="recordForm">
+      <span class="editing-tag">✏️ 編輯中</span>
+      <div class="seg" id="typeSeg">
+        <button data-type="expense" class="exp on">支出</button>
+        <button data-type="income" class="inc">收入</button>
+      </div>
+      <label class="req">金額</label>
+      <input id="fAmount" class="amount-input" type="text" inputmode="none" readonly placeholder="0">
+      <label class="req">日期時間</label>
+      <div class="dt-wrap">
+        <input id="fDateShow" type="text" readonly tabindex="-1">
+        <input id="fDate" type="datetime-local" class="dt-native">
+      </div>
+      <label class="req">分類</label>
+      <select id="fCat"></select>
+      <label class="req">備註</label>
+      <input id="fNote" type="text" maxlength="100" placeholder="請輸入備註">
+      <button class="btn" id="btnSave">儲存</button>
+      <button class="btn ghost" id="btnCancelEdit" style="display:none">取消編輯</button>
+    </div>
+  </section>
+
+  <!-- 明細 -->
+  <section class="page active" id="p-list">
+    <div class="card">
+      <div class="month-nav big">
+        <button class="arrow" id="listPrev" title="上個月">◀</button>
+        <input id="listMonth" type="month">
+        <button class="arrow" id="listNext" title="下個月">▶</button>
+      </div>
+      <div class="sum-grid" id="listSummary"></div>
+    </div>
+    <div class="card"><ul class="list" id="recList"></ul></div>
+  </section>
+
+  <!-- 搜尋 -->
+  <section class="page" id="p-search">
+    <div class="card">
+      <input id="searchBox" type="search" enterkeyhint="search" placeholder="搜尋分類、日期、備註…" autocomplete="off">
+      <p class="muted" style="margin:8px 0 0">例如：飲食、全家、2026/12、12/10；多個關鍵字用空白分開（需全部符合）</p>
+    </div>
+    <div class="card" id="searchCard" style="display:none">
+      <div class="muted" id="searchSummary" style="margin-bottom:4px"></div>
+      <ul class="list" id="searchList"></ul>
+    </div>
+  </section>
+
+  <!-- 支出項目維護（從「設定」進入） -->
+  <section class="page" id="p-expense">
+    <button class="back-link" data-back>‹ 返回設定</button>
+    <div class="card">
+      <h2>新增支出分類</h2>
+      <div class="row">
+        <input id="newExpCat" type="text" maxlength="20" placeholder="例如：醫療">
+        <button class="btn" style="margin:0;flex:none;width:auto;padding:11px 18px" data-add="expense">新增</button>
+      </div>
+    </div>
+    <div class="card"><h2>支出分類列表</h2><ul class="list" id="expCatList"></ul></div>
+  </section>
+
+  <!-- 收入項目維護（從「設定」進入） -->
+  <section class="page" id="p-income">
+    <button class="back-link" data-back>‹ 返回設定</button>
+    <div class="card">
+      <h2>新增收入分類</h2>
+      <div class="row">
+        <input id="newIncCat" type="text" maxlength="20" placeholder="例如：股利">
+        <button class="btn" style="margin:0;flex:none;width:auto;padding:11px 18px" data-add="income">新增</button>
+      </div>
+    </div>
+    <div class="card"><h2>收入分類列表</h2><ul class="list" id="incCatList"></ul></div>
+  </section>
+
+  <!-- 分析 -->
+  <section class="page" id="p-report">
+    <div class="card">
+      <div class="seg" id="periodSeg">
+        <button data-period="month" class="plain on">每月</button>
+        <button data-period="year" class="plain">每年</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="arrow" id="rPrev" title="上一期">◀</button>
+        <select id="rYear"></select>
+        <select id="rMonth"></select>
+        <button class="arrow" id="rNext" title="下一期">▶</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2 id="rTitle"></h2>
+      <div class="stats">
+        <div><small>收入</small><b class="pos" id="sInc">0</b></div>
+        <div><small>支出</small><b class="neg" id="sExp">0</b></div>
+        <div><small>結餘</small><b id="sBal">0</b></div>
+      </div>
+    </div>
+    <div class="card" id="yearTableCard" style="display:none">
+      <h2>各月明細</h2>
+      <table>
+        <thead><tr><th>月份</th><th>收入</th><th>支出</th><th>結餘</th></tr></thead>
+        <tbody id="yearBody"></tbody>
+        <tfoot id="yearFoot"></tfoot>
+      </table>
+    </div>
+    <div class="card"><h2>支出分類</h2><div id="expBreak"></div></div>
+    <div class="card"><h2>收入分類</h2><div id="incBreak"></div></div>
+  </section>
+
+  <!-- 設定 -->
+  <section class="page" id="p-settings">
+    <div class="card" id="iosInstall">
+      <h2>安裝到 iPhone 主畫面</h2>
+      <p class="muted" style="margin:0">加入主畫面後，可以像 APP 一樣全螢幕開啟，也能離線使用。</p>
+      <ol>
+        <li>點 Safari 下方的「分享」按鈕 <b>⬆︎</b></li>
+        <li>往下滑，點「<b>加入主畫面</b>」</li>
+        <li>點右上角「<b>新增</b>」</li>
+      </ol>
+    </div>
+    <div class="card" style="padding:4px 16px">
+      <ul class="list menu">
+        <li data-open="p-expense"><span class="ico">💸</span><div class="main">支出項目</div><span class="chev">›</span></li>
+        <li data-open="p-income"><span class="ico">💰</span><div class="main">收入項目</div><span class="chev">›</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>雲端同步（Google Sheet）</h2>
+      <p class="muted" style="margin-top:0">貼上 Google Apps Script 部署後的「網頁應用程式網址」。新增、修改、刪除的資料會先存在本機，每小時自動同步到 Google Sheet 一次，也可以按「立即同步」。</p>
+      <input id="syncUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec">
+      <div class="row" style="margin-top:10px">
+        <button class="btn" style="margin:0" id="btnSyncSave">儲存並連線</button>
+        <button class="btn ghost" style="margin:0" id="btnSyncNow">立即同步</button>
+      </div>
+      <p class="muted" id="syncInfo" style="margin-bottom:0"></p>
+      <button class="btn ghost" id="btnPushAll" style="font-weight:500;font-size:14px">以本機資料覆蓋 Google Sheet</button>
+    </div>
+    <div class="card">
+      <h2>資料備份</h2>
+      <p class="muted" style="margin-top:0">資料存在本機瀏覽器中，建議定期匯出備份。</p>
+      <div class="row">
+        <button class="btn ghost" style="margin:0" id="btnExport">匯出備份</button>
+        <button class="btn ghost" style="margin:0" id="btnImport">匯入備份</button>
+        <button class="btn ghost" style="margin:0" id="btnCsv">匯出 CSV</button>
+      </div>
+      <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-page="p-list" class="active"><span class="ico">📋</span>明細</button>
+  <button data-page="p-report"><span class="ico">📊</span>分析</button>
+  <button data-page="p-record"><span class="ico">📝</span>登記</button>
+  <button data-page="p-search"><span class="ico">🔍</span>搜尋</button>
+  <button data-page="p-settings"><span class="ico">⚙️</span>設定</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<!-- 確認 / 輸入小視窗 -->
+<div class="dlg-mask" id="dlg">
+  <div class="dlg" role="dialog" aria-modal="true">
+    <div class="dlg-msg" id="dlgMsg"></div>
+    <input id="dlgInput" type="text" maxlength="20" style="display:none">
+    <div class="dlg-btns"><button id="dlgCancel">取消</button><button id="dlgOk">確定</button></div>
+  </div>
+</div>
+
+<!-- 金額計算機鍵盤 -->
+<div class="calc" id="calc">
+  <div class="calc-disp"><div class="calc-expr" id="calcExpr"></div><div class="calc-val" id="calcVal">0</div></div>
+  <div class="calc-keys" id="calcKeys">
+    <button class="fn" data-k="C">C</button><button class="fn" data-k="back">⌫</button><button class="op" data-k="/">÷</button><button class="op" data-k="*">×</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button class="op" data-k="-">−</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button class="op" data-k="+">+</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button class="ok" data-k="ok">確定</button>
+    <button data-k="00">00</button><button data-k="0">0</button><button data-k=".">.</button>
+  </div>
+</div>
+<div class="calc-mask" id="calcMask"></div>
+
+<script>
+(() => {
+  const KEY = 'ledger-data-v1';
+  const DEFAULT = {
+    categories: {
+      expense: ['餐飲', '交通', '購物', '居家', '娛樂', '醫療', '其他'],
+      income: ['薪資', '獎金', '投資', '其他']
+    },
+    records: []
+  };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt = n => Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString('zh-TW') : n.toLocaleString('zh-TW', {maximumFractionDigits: 2});
+  const pad = n => String(n).padStart(2, '0');
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+  const nowStr = () => { const d = new Date(); return `${today()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  // 紀錄的 date 欄位格式：YYYY-MM-DDTHH:mm（舊資料只有 YYYY-MM-DD，視為 00:00）
+  // 顯示格式：YYYY/MM/DD HH:mm（24 小時制）
+  const showDT = s => s ? s.slice(0, 10).replace(/-/g, '/') + ' ' + (s.length > 10 ? s.slice(11, 16) : '00:00') : '';
+  function setDate(v) { $('fDate').value = v; $('fDateShow').value = showDT(v); }
+  ['input', 'change'].forEach(ev => $('fDate').addEventListener(ev, () => { $('fDateShow').value = showDT($('fDate').value); }));
+  $('fDate').addEventListener('click', () => { try { $('fDate').showPicker(); } catch {} });  // 點任何位置都開啟選擇器
+  const TYPE_NAME = { expense: '支出', income: '收入' };
+
+  let db;
+  function load() {
+    try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
+    if (!db || !db.categories || !Array.isArray(db.records)) db = structuredClone(DEFAULT);
+  }
+  function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
+
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 1600);
+  }
+
+  // ---------- APP 內建小視窗（取代瀏覽器的 confirm / prompt，避免顯示「file:// 網頁指出」） ----------
+  let dlgResolve = null;
+  function openDialog(msg, { okText = '確定', danger = false, input = null } = {}) {
+    if (dlgResolve) dlgResolve(null);
+    $('dlgMsg').textContent = msg;
+    $('dlgOk').textContent = okText;
+    $('dlgOk').classList.toggle('danger', danger);
+    const inp = $('dlgInput');
+    inp.style.display = input === null ? 'none' : '';
+    inp.value = input || '';
+    $('dlg').classList.add('open');
+    if (input !== null) setTimeout(() => { inp.focus(); inp.select(); }, 50);
+    return new Promise(res => dlgResolve = res);
+  }
+  function closeDialog(result) {
+    $('dlg').classList.remove('open');
+    $('dlgInput').blur();
+    const r = dlgResolve; dlgResolve = null;
+    if (r) r(result);
+  }
+  const ask = (msg, opts) => openDialog(msg, opts).then(v => v !== null);                  // → true / false
+  const askText = (msg, value, opts) => openDialog(msg, { ...opts, input: value || '' });  // → 文字或 null
+  $('dlgOk').onclick = () => closeDialog($('dlgInput').style.display === 'none' ? true : $('dlgInput').value);
+  $('dlgCancel').onclick = () => closeDialog(null);
+  $('dlg').onclick = e => { if (e.target === $('dlg')) closeDialog(null); };   // 點外面 = 取消
+  $('dlgInput').onkeydown = e => { if (e.key === 'Enter') $('dlgOk').click(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && dlgResolve) closeDialog(null); });
+
+  // ---------- 頁籤 ----------
+  // 支出／收入項目是「設定」底下的子頁，顯示時底部頁籤仍標示「設定」
+  const PARENT_TAB = { 'p-expense': 'p-settings', 'p-income': 'p-settings' };
+  let curPage = 'p-list';   // 開啟 APP 時的初始畫面：明細
+  let recordReturn = null;   // 進入「登記」頁之前所在的頁面（返回手勢時回到這裡）
+  const scrollPos = {};      // 各頁離開時的捲動位置
+  // restore = true：回到該頁上次的捲動位置（從登記頁更新／取消／返回時使用）；否則從最上面開始
+  function showPage(id, restore = false) {
+    const main = document.querySelector('main');
+    scrollPos[curPage] = main.scrollTop;
+    if (id === 'p-record' && curPage !== 'p-record') recordReturn = curPage;
+    curPage = id;
+    const tab = PARENT_TAB[id] || id;
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x.dataset.page === tab));
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === id));
+    if (id === 'p-report') renderReport();
+    if (id === 'p-list') renderList();
+    if (id === 'p-search') runSearch();
+    if (id === 'p-expense') renderCats('expense');   // 每次進入都重新計算各分類筆數
+    if (id === 'p-income') renderCats('income');
+    main.scrollTop = restore ? (scrollPos[id] || 0) : 0;
+    updateHeaderBack();
+  }
+  // iPhone 沒有返回鍵：在可以「回上一頁」的地方（登記頁、支出／收入項目），標題列顯示「‹ 返回」
+  function updateHeaderBack() {
+    const can = window.IS_IOS && (!!PARENT_TAB[curPage] || (curPage === 'p-record' && !!recordReturn));
+    $('hdrBack').classList.toggle('show', can);
+  }
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => showPage(b.dataset.page));
+  document.querySelectorAll('[data-open]').forEach(el => el.onclick = () => showPage(el.dataset.open));
+  document.querySelectorAll('[data-back]').forEach(el => el.onclick = () => showPage('p-settings'));
+  $('hdrBack').onclick = () => window.onAndroidBack();   // 與安卓返回手勢相同的行為
+
+  // ---------- 登記表 ----------
+  let curType = 'expense';
+  let editingId = null;
+
+  function setType(t) {
+    curType = t;
+    document.querySelectorAll('#typeSeg button').forEach(b => b.classList.toggle('on', b.dataset.type === t));
+    fillCatSelect();
+  }
+  function fillCatSelect(selected) {
+    const cats = db.categories[curType].slice();
+    if (selected && !cats.includes(selected)) cats.push(selected);
+    $('fCat').innerHTML = cats.map(c => `<option${c === selected ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  }
+  document.querySelectorAll('#typeSeg button').forEach(b => b.onclick = () => setType(b.dataset.type));
+
+  function resetForm() {
+    editingId = null;
+    $('recordForm').classList.remove('editing');
+    $('btnCancelEdit').style.display = 'none';
+    $('btnSave').textContent = '儲存';
+    $('fAmount').value = ''; $('fNote').value = '';
+    setDate(nowStr());
+    fillCatSelect();
+    document.querySelectorAll('#recordForm .invalid').forEach(el => el.classList.remove('invalid'));
+  }
+
+  // 必填檢查：未填的欄位標紅，並提示第一個缺少的項目
+  function validateForm() {
+    const checks = [
+      [$('fAmount'), parseFloat($('fAmount').value) > 0, '請輸入金額'],
+      [document.querySelector('.dt-wrap'), !!$('fDate').value, '請選擇日期時間'],
+      [$('fCat'), !!$('fCat').value, '請選擇分類（可到支出／收入項目新增）'],
+      [$('fNote'), !!$('fNote').value.trim(), '請輸入備註'],
+    ];
+    checks.forEach(([el, ok]) => el.classList.toggle('invalid', !ok));
+    const bad = checks.find(c => !c[1]);
+    if (bad) toast(bad[2]);
+    return !bad;
+  }
+  // 填寫後自動移除紅框
+  $('fNote').addEventListener('input', () => $('fNote').classList.remove('invalid'));
+  $('fCat').addEventListener('change', () => $('fCat').classList.remove('invalid'));
+  $('fDate').addEventListener('change', () => document.querySelector('.dt-wrap').classList.remove('invalid'));
+
+  $('btnSave').onclick = () => {
+    if (!validateForm()) return;
+    const amount = parseFloat($('fAmount').value);
+    const date = $('fDate').value;
+    const category = $('fCat').value;
+    const rec = { type: curType, amount, date, category, note: $('fNote').value.trim() };
+    let saved;
+    const backTo = recordReturn;   // 儲存／更新後回到進入「登記」之前的頁籤
+    if (editingId) {
+      saved = Object.assign(db.records.find(r => r.id === editingId), rec);
+      toast('已更新');
+    } else {
+      rec.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      db.records.push(saved = rec);
+      toast('已儲存');
+    }
+    save();
+    pushOps([{ op: 'upsert', record: { ...saved } }]);
+    $('listMonth').value = date.slice(0, 7);
+    resetForm();
+    renderList();
+    if (backTo) showPage(backTo, true);   // 回到原頁籤，並停在原本的捲動位置
+  };
+  $('btnCancelEdit').onclick = () => {
+    const backTo = recordReturn;   // 取消編輯後回到原頁籤
+    resetForm();
+    if (backTo) showPage(backTo, true);
+  };
+
+  function startEdit(id) {
+    const r = db.records.find(x => x.id === id); if (!r) return;
+    showPage('p-record');   // 會記住目前頁籤（recordReturn），更新／取消後回到這裡
+    editingId = id;
+    setType(r.type);
+    fillCatSelect(r.category);
+    $('fAmount').value = r.amount; setDate(r.date.length > 10 ? r.date.slice(0, 16) : r.date + 'T00:00'); $('fNote').value = r.note || '';
+    $('recordForm').classList.add('editing');
+    $('btnCancelEdit').style.display = 'block';
+    $('btnSave').textContent = '更新';
+    document.querySelector('main').scrollTop = 0;
+  }
+
+  function renderList() {
+    const m = $('listMonth').value;
+    const rows = db.records.filter(r => r.date.startsWith(m))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    let inc = 0, exp = 0;
+    rows.forEach(r => r.type === 'income' ? inc += r.amount : exp += r.amount);
+    const bal = inc - exp;
+    $('listSummary').innerHTML = `
+      <div><small>收入</small><b class="pos">${fmt(inc)}</b></div>
+      <div><small>支出</small><b class="neg">${fmt(exp)}</b></div>
+      <div><small>結餘</small><b class="${bal < 0 ? 'neg' : 'pos'}">${fmt(bal)}</b></div>
+      <div><small>筆數</small><b>${rows.length}</b></div>`;
+    $('recList').innerHTML = rowsHtml(rows) || '<li class="empty" style="display:block">這個月還沒有紀錄</li>';
+    if ($('searchBox').value.trim()) runSearch();   // 資料有變動時，搜尋結果一起更新
+  }
+
+  // 依日期分組：每天一個日期標題，紀錄只顯示分類、備註與金額（不顯示時間）
+  function rowsHtml(rows) {
+    let html = '', lastDay = '';
+    rows.forEach(r => {
+      const day = r.date.slice(0, 10);
+      if (day !== lastDay) { html += `<li class="day-head">${day.replace(/-/g, '/')}</li>`; lastDay = day; }
+      html += `
+      <li>
+        <div class="main">
+          <div>${esc(r.category)}</div>
+          ${r.note ? `<div class="sub">${esc(r.note)}</div>` : ''}
+        </div>
+        <span class="amt ${r.type === 'income' ? 'inc' : 'exp'}">${r.type === 'income' ? '+' : '-'}${fmt(r.amount)}</span>
+        <button class="icon-btn" data-edit="${r.id}" title="編輯">✏️</button>
+        <button class="icon-btn" data-del="${r.id}" title="刪除">🗑️</button>
+      </li>`;
+    });
+    return html;
+  }
+
+  // ---------- 搜尋：分類、日期、備註模糊查詢 ----------
+  const SEARCH_LIMIT = 500;
+  function searchText(r) {
+    const d = r.date.slice(0, 10), [y, m, dd] = d.split('-');
+    // 日期可用 2026/12/10、2026-12-10、20261210、12/10、12/1 等寫法搜尋
+    return [r.category, r.note || '', d, d.replace(/-/g, '/'), y + m + dd, `${m}/${dd}`, `${+m}/${+dd}`].join(' ').toLowerCase();
+  }
+  function runSearch() {
+    const q = $('searchBox').value.trim().toLowerCase();
+    if (!q) { $('searchCard').style.display = 'none'; return; }
+    const terms = q.split(/\s+/);
+    const rows = db.records.filter(r => { const t = searchText(r); return terms.every(k => t.includes(k)); })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    let inc = 0, exp = 0;
+    rows.forEach(r => r.type === 'income' ? inc += r.amount : exp += r.amount);
+    const bal = inc - exp;
+    $('searchCard').style.display = '';
+    $('searchSummary').innerHTML = rows.length
+      ? `找到 ${rows.length} 筆　收入 <span class="pos">${fmt(inc)}</span>　支出 <span class="neg">${fmt(exp)}</span>　結餘 <span class="${bal < 0 ? 'neg' : 'pos'}">${fmt(bal)}</span>`
+        + (rows.length > SEARCH_LIMIT ? `<br>僅列出最新 ${SEARCH_LIMIT} 筆，可再加關鍵字縮小範圍` : '')
+      : '';
+    $('searchList').innerHTML = rowsHtml(rows.slice(0, SEARCH_LIMIT)) || '<li class="empty" style="display:block">找不到符合的紀錄</li>';
+  }
+  let searchTimer;
+  $('searchBox').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+  // 按下鍵盤上的「搜尋」：立即搜尋並收起鍵盤
+  $('searchBox').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    clearTimeout(searchTimer); runSearch();
+    $('searchBox').blur();
+  });
+
+  // 明細月份左右切換
+  function shiftMonth(ym, d) {
+    const [y, m] = ym.split('-').map(Number);
+    const t = new Date(y, m - 1 + d, 1);
+    return `${t.getFullYear()}-${pad(t.getMonth() + 1)}`;
+  }
+  $('listPrev').onclick = () => { $('listMonth').value = shiftMonth($('listMonth').value || today().slice(0, 7), -1); renderList(); };
+  $('listNext').onclick = () => { $('listMonth').value = shiftMonth($('listMonth').value || today().slice(0, 7), 1); renderList(); };
+  // 明細與搜尋結果共用：編輯、刪除
+  $('recList').onclick = $('searchList').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.edit) startEdit(b.dataset.edit);
+    if (b.dataset.del) {
+      const id = b.dataset.del, r = db.records.find(x => x.id === id);
+      if (!r) return;
+      const desc = `${showDT(r.date)}　${r.category}　${r.type === 'income' ? '+' : '-'}${fmt(r.amount)}`;
+      if (!await ask(`確定刪除這筆紀錄？\n${desc}`, { okText: '刪除', danger: true })) return;
+      db.records = db.records.filter(x => x.id !== id);
+      if (editingId === id) resetForm();
+      save(); pushOps([{ op: 'delete', id }]);
+      renderList(); toast('已刪除');
+    }
+  };
+  $('listMonth').onchange = renderList;
+
+  // ---------- 金額計算機鍵盤 ----------
+  const calc = { expr: '', fresh: true, open: false };
+  const OPS = '+-*/';
+  const SHOW = s => s.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+
+  // 安全計算（不使用 eval）：先乘除、後加減，結果四捨五入到小數 2 位
+  function calcEval(s) {
+    s = s.replace(/[+\-*/.]+$/, '');
+    if (!s) return 0;
+    const t = s.match(/\d+(?:\.\d*)?|\.\d+|[+\-*/]/g);
+    const nums = [parseFloat(t[0])], adds = [];
+    for (let i = 1; i < t.length; i += 2) {
+      const op = t[i], n = parseFloat(t[i + 1]);
+      if (op === '*') nums[nums.length - 1] *= n;
+      else if (op === '/') nums[nums.length - 1] = n === 0 ? NaN : nums[nums.length - 1] / n;
+      else { adds.push(op); nums.push(n); }
+    }
+    let r = nums[0];
+    adds.forEach((op, i) => r = op === '+' ? r + nums[i + 1] : r - nums[i + 1]);
+    return Math.round(r * 100) / 100;
+  }
+
+  function calcRender() {
+    const hasOp = /[+\-*/]/.test(calc.expr);
+    $('calcExpr').textContent = hasOp ? SHOW(calc.expr) : '';
+    const v = calcEval(calc.expr);
+    $('calcVal').textContent = !isFinite(v) ? '無法除以 0' : hasOp ? '= ' + fmt(v) : (calc.expr ? fmt(+calc.expr) : '0');
+  }
+
+  function calcKey(k) {
+    const last = calc.expr.slice(-1);
+    const curNum = (calc.expr.match(/[\d.]*$/) || [''])[0];
+    if (/^\d+$/.test(k)) {
+      if (calc.fresh) { calc.expr = ''; }
+      const cur = calc.fresh ? '' : curNum;
+      if (cur === '0') calc.expr = calc.expr.slice(0, -1);          // 去掉開頭多餘的 0
+      if (k === '00' && (cur === '' || cur === '0')) k = '0';
+      if (cur.includes('.') && cur.split('.')[1].length + k.length > 2) return; // 最多 2 位小數
+      calc.expr += k;
+    } else if (k === '.') {
+      if (calc.fresh) calc.expr = '';
+      const cur = calc.fresh ? '' : curNum;
+      if (cur.includes('.')) return;
+      calc.expr += cur === '' ? '0.' : '.';
+    } else if (OPS.includes(k)) {
+      if (!calc.expr) return;
+      if (last === '.') calc.expr = calc.expr.slice(0, -1);
+      if (OPS.includes(calc.expr.slice(-1))) calc.expr = calc.expr.slice(0, -1);
+      calc.expr += k;
+    } else if (k === 'back') {
+      calc.expr = calc.expr.slice(0, -1);
+    } else if (k === 'C') {
+      calc.expr = '';
+    } else if (k === 'ok') {
+      return calcDone();
+    }
+    calc.fresh = false;
+    calcRender();
+  }
+
+  function calcOpen() {
+    if (calc.open) return;
+    calc.expr = $('fAmount').value.replace(/,/g, '');
+    calc.fresh = true; calc.open = true;
+    calcRender();
+    $('calc').classList.add('open'); $('calcMask').classList.add('open');
+  }
+  function calcClose() {
+    calc.open = false;
+    $('calc').classList.remove('open'); $('calcMask').classList.remove('open');
+    $('fAmount').blur();
+  }
+  function calcDone() {
+    const v = calcEval(calc.expr);
+    if (!isFinite(v)) { toast('無法除以 0'); return; }
+    if (v < 0) { toast('金額不可為負數'); return; }
+    $('fAmount').value = v > 0 ? String(v) : '';
+    if (v > 0) $('fAmount').classList.remove('invalid');
+    calcClose();
+  }
+
+  $('fAmount').addEventListener('click', calcOpen);
+  $('fAmount').addEventListener('focus', calcOpen);
+  $('calcKeys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) calcKey(b.dataset.k); });
+  $('calcMask').addEventListener('click', calcDone);
+  document.addEventListener('keydown', e => {   // 電腦上也可用實體鍵盤
+    if (!calc.open) return;
+    if (e.key === 'Escape') { calcClose(); e.preventDefault(); return; }
+    const map = { Enter: 'ok', '=': 'ok', Backspace: 'back', Delete: 'C', c: 'C', C: 'C', x: '*', X: '*' };
+    const k = /^[0-9.+\-*/]$/.test(e.key) ? e.key : map[e.key];
+    if (k) { calcKey(k); e.preventDefault(); }
+  });
+
+  // ---------- 分類維護 ----------
+  const catListEl = { expense: 'expCatList', income: 'incCatList' };
+  const catInputEl = { expense: 'newExpCat', income: 'newIncCat' };
+
+  function renderCats(type) {
+    const cats = db.categories[type];
+    $(catListEl[type]).innerHTML = cats.length ? cats.map((c, i) => {
+      const n = db.records.filter(r => r.type === type && r.category === c).length;
+      return `<li>
+        <div class="main"><div>${esc(c)}</div><div class="sub">${n} 筆紀錄</div></div>
+        <button class="icon-btn" data-up="${i}" title="上移" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>▲</button>
+        <button class="icon-btn" data-rename="${i}" title="重新命名">✏️</button>
+        <button class="icon-btn" data-remove="${i}" title="刪除">🗑️</button>
+      </li>`;
+    }).join('') : '<li class="empty" style="display:block">尚無分類</li>';
+  }
+
+  function addCat(type) {
+    const input = $(catInputEl[type]);
+    const name = input.value.trim();
+    if (!name) { toast('請輸入分類名稱'); return; }
+    if (db.categories[type].includes(name)) { toast('分類已存在'); return; }
+    db.categories[type].push(name);
+    save(); input.value = ''; renderCats(type); fillCatSelect(); toast('已新增「' + name + '」');
+  }
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addCat(b.dataset.add));
+  Object.entries(catInputEl).forEach(([type, id]) => $(id).onkeydown = e => { if (e.key === 'Enter') addCat(type); });
+
+  Object.entries(catListEl).forEach(([type, id]) => {
+    $(id).onclick = async e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      const cats = db.categories[type];
+      if (b.dataset.up) {
+        const i = +b.dataset.up; [cats[i - 1], cats[i]] = [cats[i], cats[i - 1]];
+      } else if (b.dataset.rename) {
+        const i = +b.dataset.rename, old = cats[i];
+        const name = ((await askText('新的分類名稱', old)) || '').trim();
+        if (!name || name === old) return;
+        if (cats.includes(name)) { toast('分類已存在'); return; }
+        cats[i] = name;
+        const changed = db.records.filter(r => r.type === type && r.category === old);
+        changed.forEach(r => r.category = name);
+        if (changed.length) pushOps(changed.map(r => ({ op: 'upsert', record: { ...r } })));
+        toast('已重新命名');
+      } else if (b.dataset.remove) {
+        const i = +b.dataset.remove, name = cats[i];
+        const n = db.records.filter(r => r.type === type && r.category === name).length;
+        const msg = n ? `「${name}」有 ${n} 筆紀錄。刪除分類後，既有紀錄仍保留原分類名稱。確定刪除？` : `確定刪除「${name}」？`;
+        if (!await ask(msg, { okText: '刪除', danger: true })) return;
+        cats.splice(i, 1);
+        toast('已刪除');
+      }
+      save(); renderCats(type); fillCatSelect(); renderList();
+    };
+  });
+
+  // ---------- 分析總表 ----------
+  let period = 'month';
+  document.querySelectorAll('#periodSeg button').forEach(b => b.onclick = () => {
+    period = b.dataset.period;
+    document.querySelectorAll('#periodSeg button').forEach(x => x.classList.toggle('on', x === b));
+    renderReport();
+  });
+
+  function fillYearSelect() {
+    const now = new Date().getFullYear();
+    const years = new Set([now]);
+    db.records.forEach(r => years.add(+r.date.slice(0, 4)));
+    const cur = +(reportYear || $('rYear').value || now);
+    years.add(cur);   // 用左右鍵切到沒有資料的年份時，也要能顯示
+    $('rYear').innerHTML = [...years].sort((a, b) => b - a).map(y => `<option value="${y}"${y == cur ? ' selected' : ''}>${y} 年</option>`).join('');
+  }
+  $('rMonth').innerHTML = Array.from({length: 12}, (_, i) => `<option value="${i + 1}">${i + 1} 月</option>`).join('');
+  $('rMonth').value = new Date().getMonth() + 1;
+  let reportYear = null;
+  $('rYear').onchange = () => { reportYear = +$('rYear').value; renderReport(); };
+  $('rMonth').onchange = () => renderReport();
+  // 左右切換：每月模式 ±1 個月（跨年自動換年），每年模式 ±1 年
+  function shiftReport(d) {
+    let y = +$('rYear').value, m = +$('rMonth').value;
+    if (period === 'month') { m += d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } }
+    else y += d;
+    reportYear = y;
+    fillYearSelect();
+    $('rYear').value = y; $('rMonth').value = m;
+    renderReport();
+  }
+  $('rPrev').onclick = () => shiftReport(-1);
+  $('rNext').onclick = () => shiftReport(1);
+
+  const PALETTE = ['#c8553d','#e0904a','#d6b545','#7aa95c','#2e86ab','#5b6bbf','#9a5bb0','#c25b8c','#7f8c8d','#3d9e8f'];
+  function breakdown(rows, el) {
+    const map = {};
+    rows.forEach(r => map[r.category] = (map[r.category] || 0) + r.amount);
+    const items = Object.entries(map).sort((a, b) => b[1] - a[1]);
+    const total = items.reduce((s, x) => s + x[1], 0);
+    $(el).innerHTML = items.length ? items.map(([c, v], i) => `
+      <div class="bar-row">
+        <div class="top"><span>${esc(c)}</span><span><b>${fmt(v)}</b> <span class="muted">${(v / total * 100).toFixed(1)}%</span></span></div>
+        <div class="bar"><i style="width:${v / total * 100}%;background:${PALETTE[i % PALETTE.length]}"></i></div>
+      </div>`).join('') : '<div class="empty">無資料</div>';
+  }
+
+  function renderReport() {
+    fillYearSelect();
+    const y = $('rYear').value, m = pad($('rMonth').value);
+    $('rMonth').style.display = period === 'month' ? '' : 'none';
+    const prefix = period === 'month' ? `${y}-${m}` : `${y}`;
+    $('rTitle').textContent = period === 'month' ? `${y} 年 ${+m} 月 總覽` : `${y} 年 總覽`;
+    const rows = db.records.filter(r => r.date.startsWith(prefix));
+    const inc = rows.filter(r => r.type === 'income'), exp = rows.filter(r => r.type === 'expense');
+    const sum = a => a.reduce((s, r) => s + r.amount, 0);
+    const ti = sum(inc), te = sum(exp), bal = ti - te;
+    $('sInc').textContent = fmt(ti); $('sExp').textContent = fmt(te);
+    $('sBal').textContent = fmt(bal); $('sBal').className = bal < 0 ? 'neg' : 'pos';
+    breakdown(exp, 'expBreak'); breakdown(inc, 'incBreak');
+
+    $('yearTableCard').style.display = period === 'year' ? '' : 'none';
+    if (period === 'year') {
+      let html = '';
+      for (let i = 1; i <= 12; i++) {
+        const mr = rows.filter(r => r.date.slice(5, 7) === pad(i));
+        const a = sum(mr.filter(r => r.type === 'income')), b = sum(mr.filter(r => r.type === 'expense')), c = a - b;
+        html += `<tr><td>${i} 月</td><td>${a ? fmt(a) : '-'}</td><td>${b ? fmt(b) : '-'}</td><td class="${c < 0 ? 'neg' : c > 0 ? 'pos' : ''}">${a || b ? fmt(c) : '-'}</td></tr>`;
+      }
+      $('yearBody').innerHTML = html;
+      $('yearFoot').innerHTML = `<tr><td>合計</td><td>${fmt(ti)}</td><td>${fmt(te)}</td><td class="${bal < 0 ? 'neg' : 'pos'}">${fmt(bal)}</td></tr>`;
+    }
+  }
+
+  // ---------- 備份 ----------
+  function download(name, content, mime) {
+    // Android APP 內：交給原生程式開啟「儲存檔案」畫面
+    if (window.AndroidBridge) { window.AndroidBridge.saveFile(name, content, mime); return; }
+    // iPhone：用系統「分享」選單（可選「儲存到檔案」、AirDrop、LINE…），主畫面模式下直接下載常會失敗
+    if (window.IS_IOS && navigator.canShare) {
+      const file = new File([content], name, { type: mime });
+      if (navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: name }).catch(err => { if (err.name !== 'AbortError') toast('分享失敗：' + err.message); });
+        return;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], {type: mime}));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $('btnExport').onclick = () => download(`記帳備份_${today()}.json`, JSON.stringify(db, null, 2), 'application/json');
+  $('btnCsv').onclick = () => {
+    const q = s => `"${String(s).replace(/"/g, '""')}"`;
+    const lines = [['日期時間','收支','分類','金額','備註'].join(',')]
+      .concat(db.records.slice().sort((a, b) => a.date.localeCompare(b.date))
+        .map(r => [showDT(r.date), TYPE_NAME[r.type], q(r.category), r.amount, q(r.note || '')].join(',')));
+    download(`記帳明細_${today()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+  };
+  $('btnImport').onclick = () => $('importFile').click();
+  $('importFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (!data.categories || !Array.isArray(data.records)) throw 0;
+      if (!await ask(`備份內有 ${data.records.length} 筆紀錄，匯入將覆蓋目前資料，確定？`, { okText: '匯入', danger: true })) return;
+      db = data; save();
+      if (sync.url) { sync.replacePending = true; sync.queue = []; saveSync(); }
+      init(); toast('匯入完成');
+    } catch { toast('檔案格式錯誤'); }
+    finally { e.target.value = ''; }
+  };
+
+  // ---------- Google Sheet 同步 ----------
+  // 本機永遠先存；變更放進待同步佇列，有網路時批次送到 Apps Script。
+  const SYNC_KEY = 'ledger-sync-v1';
+  let sync;
+  try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch { sync = null; }
+  sync = Object.assign({ url: '', queue: [], replacePending: false, last: 0, error: '' }, sync || {});
+  function saveSync() { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); }
+  let busy = false;
+
+  async function api(payload) {
+    const res = await fetch(sync.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 避免 CORS 預檢
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let j;
+    try { j = await res.json(); } catch { throw new Error('回應不是 JSON，請確認網址與部署權限（所有人）'); }
+    if (!j.ok) throw new Error(j.error || '伺服端錯誤');
+    return j;
+  }
+
+  // 變更先存在本機的待同步佇列，等每小時自動同步或手動同步時才送出
+  function pushOps(ops) {
+    if (!sync.url) return;
+    if (!sync.replacePending) sync.queue.push(...ops);
+    saveSync();
+    renderSync();
+  }
+
+  // ---------- 每小時自動同步 ----------
+  const AUTO_SYNC_MS = 60 * 60 * 1000;
+  const nextAutoSync = () => (sync.lastAttempt || 0) + AUTO_SYNC_MS;
+  function autoSync() {
+    if (sync.url && Date.now() >= nextAutoSync()) syncNow();
+  }
+  setInterval(autoSync, 60 * 1000);   // APP 開著時每分鐘檢查一次是否滿一小時
+
+  // 把尚未送出的變更套用到從雲端拿到的資料上，避免同步途中新增的紀錄被蓋掉
+  function applyPending(records) {
+    if (sync.replacePending) return db.records;
+    sync.queue.forEach(op => {
+      if (op.op === 'upsert') {
+        const i = records.findIndex(r => r.id === op.record.id);
+        if (i >= 0) records[i] = op.record; else records.push(op.record);
+      } else if (op.op === 'delete') {
+        records = records.filter(r => r.id !== op.id);
+      }
+    });
+    return records;
+  }
+
+  function adoptRemote(records) {
+    db.records = applyPending(records);
+    // 其他裝置或在 Sheet 上新增的分類，自動加入分類清單
+    db.records.forEach(r => {
+      const list = db.categories[r.type];
+      if (list && r.category && !list.includes(r.category)) list.push(r.category);
+    });
+    save();
+    renderList(); renderCats('expense'); renderCats('income');
+    if (document.getElementById('p-report').classList.contains('active')) renderReport();
+    if (!editingId) fillCatSelect();
+  }
+
+  // pull = true：送出待同步變更後，再下載雲端全部資料
+  async function syncNow(pull = true) {
+    if (!sync.url || busy) return;
+    if (!navigator.onLine) { renderSync(); return; }
+    busy = true; sync.lastAttempt = Date.now(); renderSync();
+    try {
+      let result = null;
+      if (sync.replacePending) {
+        result = await api({ action: 'replaceAll', records: db.records });
+        sync.replacePending = false; sync.queue = [];
+      }
+      while (sync.queue.length) {
+        const ops = sync.queue.slice(0, 200);
+        result = await api({ action: 'batch', ops });
+        sync.queue.splice(0, ops.length);
+        saveSync();
+      }
+      if (pull) result = await api({ action: 'list' });
+      if (result) adoptRemote(result.records);
+      sync.last = Date.now(); sync.error = '';
+    } catch (e) {
+      sync.error = e.message || '同步失敗';
+    } finally {
+      busy = false; saveSync(); renderSync();
+    }
+    // 同步途中又有新變更 → 接著送出
+    if (!sync.error && (sync.queue.length || sync.replacePending)) syncNow(false);
+  }
+
+  function renderSync() {
+    const el = $('syncStatus');
+    $('syncUrl').value = $('syncUrl').value || sync.url;
+    if (!sync.url) { el.style.display = 'none'; $('syncInfo').textContent = '尚未設定，資料只存在本機。'; $('btnPushAll').style.display = 'none'; return; }
+    el.style.display = 'inline-block';
+    $('btnPushAll').style.display = '';
+    const pending = sync.queue.length + (sync.replacePending ? 1 : 0);
+    el.classList.toggle('err', !!sync.error);
+    if (busy) el.textContent = '⟳ 同步中…';
+    else if (!navigator.onLine) el.textContent = `☁ 離線${pending ? '・待同步 ' + pending : ''}`;
+    else if (sync.error) el.textContent = '⚠ 同步失敗';
+    else if (pending) el.textContent = `☁ 待同步 ${pending}`;
+    else el.textContent = '☁ 已同步';
+    const t = sync.last ? new Date(sync.last).toLocaleString('zh-TW', { hour12: false }) : '尚未同步';
+    const hm = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    const next = Math.max(nextAutoSync(), Date.now());
+    $('syncInfo').textContent = `上次同步：${t}｜下次自動同步：${hm(next)}` + (pending ? `｜待同步 ${pending} 筆` : '') + (sync.error ? `｜錯誤：${sync.error}` : '');
+  }
+
+  $('syncStatus').onclick = () => { if (sync.error) toast(sync.error); syncNow(); };
+  $('btnSyncNow').onclick = () => { if (!sync.url) { toast('請先填入網址'); return; } syncNow(); };
+  $('btnSyncSave').onclick = async () => {
+    const url = $('syncUrl').value.trim();
+    if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { toast('網址應為 https://script.google.com/… 開頭'); return; }
+    const prev = sync.url;
+    sync.url = url; sync.error = '';
+    if (!url) { sync.queue = []; sync.replacePending = false; saveSync(); renderSync(); toast('已關閉雲端同步'); return; }
+    if (url !== prev) {
+      sync.queue = []; sync.replacePending = false;
+      // 第一次連線：本機已有資料時，詢問是否一併上傳（合併，不會刪除 Sheet 上的資料）
+      if (db.records.length && await ask(`本機已有 ${db.records.length} 筆紀錄，要一併上傳到 Google Sheet 嗎？\n（與 Sheet 上現有資料合併）`, { okText: '上傳' })) {
+        sync.queue = db.records.map(r => ({ op: 'upsert', record: { ...r } }));
+      }
+    }
+    saveSync();
+    await syncNow();
+    toast(sync.error ? '連線失敗：' + sync.error : '已連線並同步');
+  };
+  $('btnPushAll').onclick = async () => {
+    if (!await ask(`將以本機的 ${db.records.length} 筆紀錄覆蓋 Google Sheet 上的全部資料，確定？`, { okText: '覆蓋', danger: true })) return;
+    sync.replacePending = true; sync.queue = []; saveSync();
+    syncNow();
+  };
+  window.addEventListener('online', autoSync);
+  window.addEventListener('offline', renderSync);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
+
+  // ---------- 啟動 ----------
+  function init() {
+    setDate(nowStr());
+    $('listMonth').value = today().slice(0, 7);
+    resetForm(); setType(curType);
+    renderList(); renderCats('expense'); renderCats('income'); renderReport();
+  }
+  // ---------- 手機鍵盤不遮住輸入欄 ----------
+  // 備註、分類名稱等文字欄位取得焦點時：隱藏底部頁籤，並在鍵盤彈出、畫面縮小後把欄位捲到可見位置
+  const isTextField = el => el && el.matches && el.matches('input[type=text]:not([readonly]), input[type=url], input[type=search], textarea');
+  function revealFocused() {
+    const el = document.activeElement;
+    if (isTextField(el)) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  document.addEventListener('focusin', e => {
+    if (!isTextField(e.target)) return;
+    if (e.target.id === 'searchBox') return;   // 搜尋框在頁面上方，不會被鍵盤擋住，下方頁籤保持顯示
+    document.body.classList.add('kb-open');
+    [150, 400, 700].forEach(ms => setTimeout(revealFocused, ms));  // 等鍵盤動畫完成
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => { if (!isTextField(document.activeElement)) document.body.classList.remove('kb-open'); }, 100);
+  });
+  (window.visualViewport || window).addEventListener('resize', revealFocused);
+
+  // Android 返回鍵 / 左右滑返回手勢：有小視窗或計算機開著時先關閉它；否則回傳 false，APP 直接離開（不切回「登記」頁）
+  window.onAndroidBack = () => {
+    if (dlgResolve) { closeDialog(null); return true; }
+    if (calc.open) { calcClose(); return true; }
+    if (PARENT_TAB[curPage]) { showPage(PARENT_TAB[curPage]); return true; }   // 支出／收入項目 → 回設定
+    // 在「登記」頁：回到進來之前的頁面（例如從明細點登記 → 回明細）；編輯中則等同「取消編輯」
+    if (curPage === 'p-record' && recordReturn) {
+      const back = recordReturn;
+      if (editingId) $('btnCancelEdit').click();
+      if (curPage === 'p-record') showPage(back, true);
+      return true;
+    }
+    return false;
+  };
+
+  // iPhone Safari 中、尚未加入主畫面時，在「設定」頁顯示安裝教學
+  const isStandalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  $('iosInstall').classList.toggle('show', window.IS_IOS && !isStandalone);
+
+  load(); init(); renderSync(); autoSync();   // 開啟 APP 時，距上次同步滿一小時才自動同步
+
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>

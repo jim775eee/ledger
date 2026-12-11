@@ -333,6 +333,7 @@
       </div>
       <input type="file" id="importFile" accept=".json,application/json" style="display:none">
     </div>
+    <p class="muted" id="appVersion" style="text-align:center;font-size:13px;margin:4px 0 12px"></p>
   </section>
 </main>
 
@@ -369,6 +370,9 @@
 
 <script>
 (() => {
+  // 版本號：設定頁會顯示；打包 APK 時 android\build.ps1 也會讀這兩行當作 versionName / versionCode
+  const APP_VERSION = '2.1';
+  const APP_BUILD = 12;
   const KEY = 'ledger-data-v1';
   const DEFAULT = {
     categories: {
@@ -1098,6 +1102,7 @@
   const isStandalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   $('iosInstall').classList.toggle('show', window.IS_IOS && !isStandalone);
 
+  $('appVersion').textContent = `記帳本　版本 ${APP_VERSION}（${APP_BUILD}）`;
   load(); init(); renderSync(); autoSync();   // 開啟 APP 時，距上次同步滿一小時才自動同步
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

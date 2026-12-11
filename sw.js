@@ -1,5 +1,5 @@
 // 離線快取：讓 APP 在第一次連網開啟後，沒有網路也能使用
-const CACHE = 'ledger-v4';
+const CACHE = 'ledger-v5';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png'];
 const NETWORK_TIMEOUT = 3000;   // 網路 3 秒沒回應就改用快取（避免「有連 Wi-Fi 但沒網路」時一直卡住）
 

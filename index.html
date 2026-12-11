@@ -63,6 +63,7 @@
   .seg button.on.exp { background: var(--exp); color: #fff; }
   .seg button.on.inc { background: var(--inc); color: #fff; }
   .seg button.on.plain { background: var(--brand); color: #fff; }
+  #periodSeg { grid-template-columns: repeat(3, 1fr); }   /* 每月／每年／全部 */
   .btn { width: 100%; border: 0; border-radius: 10px; padding: 13px; font: inherit; font-weight: 700; background: var(--brand); color: #fff; margin-top: 16px; cursor: pointer; }
   .btn.ghost { background: var(--bg); color: var(--ink); }
   .row { display: flex; gap: 8px; align-items: center; }
@@ -267,8 +268,9 @@
       <div class="seg" id="periodSeg">
         <button data-period="month" class="plain on">每月</button>
         <button data-period="year" class="plain">每年</button>
+        <button data-period="all" class="plain">全部</button>
       </div>
-      <div class="row" style="margin-top:12px">
+      <div class="row" id="rNav" style="margin-top:12px">
         <button class="arrow" id="rPrev" title="上一期">◀</button>
         <select id="rYear"></select>
         <select id="rMonth"></select>
@@ -283,10 +285,17 @@
         <div><small>結餘</small><b id="sBal">0</b></div>
       </div>
     </div>
-    <div class="card" id="yearTableCard" style="display:none">
-      <h2>各月明細</h2>
+    <div class="card" id="cmpCard">
+      <h2 id="cmpTitle">與上月比較</h2>
       <table>
-        <thead><tr><th>月份</th><th>收入</th><th>支出</th><th>結餘</th></tr></thead>
+        <thead><tr><th>項目</th><th id="cmpPrevH">上月</th><th>增減</th><th>百分比</th></tr></thead>
+        <tbody id="cmpBody"></tbody>
+      </table>
+    </div>
+    <div class="card" id="yearTableCard" style="display:none">
+      <h2 id="detailTitle">各月明細</h2>
+      <table>
+        <thead><tr><th id="detailH">月份</th><th>收入</th><th>支出</th><th>結餘</th></tr></thead>
         <tbody id="yearBody"></tbody>
         <tfoot id="yearFoot"></tfoot>
       </table>
@@ -371,8 +380,8 @@
 <script>
 (() => {
   // 版本號：設定頁會顯示；打包 APK 時 android\build.ps1 也會讀這兩行當作 versionName / versionCode
-  const APP_VERSION = '2.1';
-  const APP_BUILD = 12;
+  const APP_VERSION = '2.2';
+  const APP_BUILD = 13;
   const KEY = 'ledger-data-v1';
   const DEFAULT = {
     categories: {
@@ -839,6 +848,15 @@
   $('rNext').onclick = () => shiftReport(1);
 
   const PALETTE = ['#c8553d','#e0904a','#d6b545','#7aa95c','#2e86ab','#5b6bbf','#9a5bb0','#c25b8c','#7f8c8d','#3d9e8f'];
+  // 與上一期比較的一列：項目、上期、增減、百分比（本期金額已在總覽顯示）
+  // higherIsGood：收入、結餘增加是好事（綠），支出增加是壞事（紅）
+  function cmpRow(name, cur, prev, higherIsGood) {
+    const d = Math.round((cur - prev) * 100) / 100;
+    const cls = !d ? '' : (d > 0) === higherIsGood ? 'pos' : 'neg';
+    const diff = !d ? '持平' : `${d > 0 ? '▲' : '▼'} ${fmt(Math.abs(d))}`;
+    const pct = !d ? '0%' : prev ? `${d > 0 ? '+' : '-'}${Math.abs(d / prev * 100).toFixed(1)}%` : '—';   // 上期為 0 時無法計算
+    return `<tr><td>${name}</td><td>${fmt(prev)}</td><td class="${cls}">${diff}</td><td class="${cls}">${pct}</td></tr>`;
+  }
   function breakdown(rows, el) {
     const map = {};
     rows.forEach(r => map[r.category] = (map[r.category] || 0) + r.amount);
@@ -854,26 +872,47 @@
   function renderReport() {
     fillYearSelect();
     const y = $('rYear').value, m = pad($('rMonth').value);
+    const all = period === 'all';   // 全部：所有紀錄，不需選年月、不與上期比較
+    $('rNav').style.display = all ? 'none' : '';
     $('rMonth').style.display = period === 'month' ? '' : 'none';
-    const prefix = period === 'month' ? `${y}-${m}` : `${y}`;
-    $('rTitle').textContent = period === 'month' ? `${y} 年 ${+m} 月 總覽` : `${y} 年 總覽`;
+    const prefix = all ? '' : period === 'month' ? `${y}-${m}` : `${y}`;
+    $('rTitle').textContent = all ? '全部 總覽' : period === 'month' ? `${y} 年 ${+m} 月 總覽` : `${y} 年 總覽`;
     const rows = db.records.filter(r => r.date.startsWith(prefix));
     const inc = rows.filter(r => r.type === 'income'), exp = rows.filter(r => r.type === 'expense');
     const sum = a => a.reduce((s, r) => s + r.amount, 0);
     const ti = sum(inc), te = sum(exp), bal = ti - te;
     $('sInc').textContent = fmt(ti); $('sExp').textContent = fmt(te);
     $('sBal').textContent = fmt(bal); $('sBal').className = bal < 0 ? 'neg' : 'pos';
+
+    // 上一期：每月 → 上個月（1 月則為去年 12 月）；每年 → 去年
+    let prevPrefix;
+    if (period === 'month') prevPrefix = +m === 1 ? `${+y - 1}-12` : `${y}-${pad(+m - 1)}`;
+    else prevPrefix = `${+y - 1}`;
+    const label = period === 'month' ? '上月' : '上年';
+    const prows = db.records.filter(r => r.date.startsWith(prevPrefix));
+    const pinc = prows.filter(r => r.type === 'income'), pexp = prows.filter(r => r.type === 'expense');
+    const pi = sum(pinc), pe = sum(pexp);
+    $('cmpTitle').textContent = `與${label}比較`;
+    $('cmpPrevH').textContent = label;
+    $('cmpBody').innerHTML = cmpRow('收入', ti, pi, true) + cmpRow('支出', te, pe, false) + cmpRow('結餘', bal, pi - pe, true);
     breakdown(exp, 'expBreak'); breakdown(inc, 'incBreak');
 
-    $('yearTableCard').style.display = period === 'year' ? '' : 'none';
-    if (period === 'year') {
+    $('cmpCard').style.display = all ? 'none' : '';
+    $('yearTableCard').style.display = period === 'month' ? 'none' : '';
+    if (period !== 'month') {
+      // 每年 → 各月明細（1～12 月）；全部 → 各年明細（有資料的年份，由舊到新）
+      const groups = all
+        ? [...new Set(rows.map(r => r.date.slice(0, 4)))].sort().map(k => [k, `${k} 年`, r => r.date.slice(0, 4) === k])
+        : Array.from({ length: 12 }, (_, i) => [i, `${i + 1} 月`, r => r.date.slice(5, 7) === pad(i + 1)]);
+      $('detailTitle').textContent = all ? '各年明細' : '各月明細';
+      $('detailH').textContent = all ? '年份' : '月份';
       let html = '';
-      for (let i = 1; i <= 12; i++) {
-        const mr = rows.filter(r => r.date.slice(5, 7) === pad(i));
+      groups.forEach(([, name, test]) => {
+        const mr = rows.filter(test);
         const a = sum(mr.filter(r => r.type === 'income')), b = sum(mr.filter(r => r.type === 'expense')), c = a - b;
-        html += `<tr><td>${i} 月</td><td>${a ? fmt(a) : '-'}</td><td>${b ? fmt(b) : '-'}</td><td class="${c < 0 ? 'neg' : c > 0 ? 'pos' : ''}">${a || b ? fmt(c) : '-'}</td></tr>`;
-      }
-      $('yearBody').innerHTML = html;
+        html += `<tr><td>${name}</td><td>${a ? fmt(a) : '-'}</td><td>${b ? fmt(b) : '-'}</td><td class="${c < 0 ? 'neg' : c > 0 ? 'pos' : ''}">${a || b ? fmt(c) : '-'}</td></tr>`;
+      });
+      $('yearBody').innerHTML = html || '<tr><td colspan="4" style="text-align:center" class="muted">無資料</td></tr>';
       $('yearFoot').innerHTML = `<tr><td>合計</td><td>${fmt(ti)}</td><td>${fmt(te)}</td><td class="${bal < 0 ? 'neg' : 'pos'}">${fmt(bal)}</td></tr>`;
     }
   }
